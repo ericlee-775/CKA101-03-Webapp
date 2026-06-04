@@ -2,6 +2,7 @@ package com.product.controller;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.LinkedList;
 import java.util.List;
 import com.product.model.ProductVO;
 import com.product.service.ProductService;
@@ -62,68 +63,127 @@ public class ProductController extends HttpServlet {
             return; 
         }
         
-        // ========================================================
-        // 2. 處理「新增商品」 
-        // ========================================================
-        if ("insert".equals(action)) {
-            try {
-            	
-               	/***************************1.接收請求參數 - 輸入格式的錯誤處理**********************/
-                String name = req.getParameter("product_name");
-                String description = req.getParameter("description");
-                String unit = req.getParameter("unit_pricing_measure");
-                
-                // 💡 這裡如果填非數字，會自動觸發 NumberFormatException 掉入底下 catch
-                Integer price = Integer.valueOf(req.getParameter("retail_price"));
-                Integer groupPrice = Integer.valueOf(req.getParameter("group_price"));
-                
-                // 💡 這裡如果填負數，我們主動丟出 IllegalArgumentException 掉入底下 catch
-                if (price < 0 || groupPrice < 0) {
-                    throw new IllegalArgumentException("商品價格或團購價格不能為負數！");
-                }
-                
-                String isGroupBuyParam = req.getParameter("is_group_buy");
-                Boolean isGroupBuy = "true".equals(isGroupBuyParam);
+       
+     // ========================================================
+     // 2. 處理「新增商品」 
+     // ========================================================
+     if ("insert".equals(action)) {
+         // 1. 建立一個清單，用來收集所有的錯誤訊息
+         List<String> errorMsgs = new LinkedList<String>();
+         
+         try {
+             /***************************1. 接收請求參數與欄位驗證**********************/
+             String name = req.getParameter("product_name");
+             String description = req.getParameter("description");
+             String unit = req.getParameter("unit_pricing_measure");
+             String reqPrice = req.getParameter("retail_price");
+             String reqGroupPrice = req.getParameter("group_price");
 
-                Part filePart = req.getPart("product_image");
-                byte[] productImage = null;
-                if (filePart != null && filePart.getSize() > 0) {
-                    try (InputStream is = filePart.getInputStream()) {
-                        productImage = is.readAllBytes();
-                    }
-                }
-                /***************************2.開始修改資料*****************************************/
-                ProductVO productVO = new ProductVO();
-                productVO.setProduct_name(name);
-                productVO.setRetail_price(price);
-                productVO.setGroup_price(groupPrice);
-                productVO.setDescription(description);
-                productVO.setIs_group_buy(isGroupBuy);
-                productVO.setProduct_image(productImage);
-                productVO.setUnit_pricing_measure(unit);
+             // 🛑 驗證 1：檢查商品名稱
+             if (name == null || name.trim().isEmpty()) {
+                 errorMsgs.add("商品名稱不能為空白！");
+             }
+             
+             // 🛑 驗證 2：檢查計價單位
+             if (unit == null || unit.trim().isEmpty()) {
+                 errorMsgs.add("計價單位不能為空白！");
+             }
+             
+             // 🛑 驗證 3：檢查價格是否空白與格式
+             Integer price = null;
+             Integer groupPrice = null;
+             
+             if (reqPrice == null || reqPrice.trim().isEmpty()) {
+                 errorMsgs.add("零售價格不能為空白！");
+             } else {
+                 try {
+                     price = Integer.valueOf(reqPrice.trim());
+                     // 🛑 驗證 4：如果數字格式正確，再檢查是不是負數
+                     if (price < 0) {
+                         errorMsgs.add("零售價格不能為負數！");
+                     }
+                 } catch (NumberFormatException e) {
+                     errorMsgs.add("零售價格請輸入有效的整數數字！");
+                 }
+             }
+             
+             if (reqGroupPrice == null || reqGroupPrice.trim().isEmpty()) {
+                 errorMsgs.add("團購價格不能為空白！");
+             } else {
+                 try {
+                     groupPrice = Integer.valueOf(reqGroupPrice.trim());
+                     // 🛑 驗證 5：如果數字格式正確，再檢查是不是負數
+                     if (groupPrice < 0) {
+                         errorMsgs.add("團購價格不能為負數！");
+                     }
+                 } catch (NumberFormatException e) {
+                     errorMsgs.add("團購價格請輸入有效的整數數字！");
+                 }
+             }
 
-                productService.insert(productVO);
-            	/***************************3.修改完成,準備轉交(Send the Success view)*************/
-                // 新增完畢後重新導向到全查路由
-                res.sendRedirect(req.getContextPath() + "/product/controller?action=getAll");
-                
-            } catch (Exception e) {
-                e.printStackTrace();
-                // 💡 這裡會動態抓到「不能為負數」或「NumberFormatException」的錯誤訊息
-                String errorMsg = e instanceof IllegalArgumentException ? e.getMessage() : "輸入格式錯誤或填寫不完整";
-                req.setAttribute("errorMsg", "新增失敗：" + errorMsg);
-                
-                // 如果失敗，退回到根目錄的 "/addProduct.jsp"
-                req.getRequestDispatcher("/addProduct.jsp").forward(req, res);
-            }
-            return; 
-        }
-        
+             // 🚨 終極檢查：如果上面的驗證有任何一項沒過，立刻主動拋出例外，阻止程式往下執行新增
+             if (!errorMsgs.isEmpty()) {
+                 throw new IllegalArgumentException("欄位資料有誤");
+             }
+
+             // 處理其他參數
+             String isGroupBuyParam = req.getParameter("is_group_buy");
+             Boolean isGroupBuy = "true".equals(isGroupBuyParam);
+
+             // 處理圖片
+             Part filePart = req.getPart("product_image");
+             byte[] productImage = null;
+             if (filePart != null && filePart.getSize() > 0) {
+                 try (InputStream is = filePart.getInputStream()) {
+                     productImage = is.readAllBytes();
+                 }
+             }
+
+             /***************************2. 開始新增資料*****************************************/
+             ProductVO productVO = new ProductVO();
+             productVO.setProduct_name(name);
+             productVO.setRetail_price(price);
+             productVO.setGroup_price(groupPrice);
+             productVO.setDescription(description);
+             productVO.setIs_group_buy(isGroupBuy);
+             productVO.setProduct_image(productImage);
+             productVO.setUnit_pricing_measure(unit);
+
+             productService.insert(productVO);
+
+             /***************************3. 新增完成, 重新導向***********************************/
+             res.sendRedirect(req.getContextPath() + "/product/controller?action=getAll");
+             return; 
+
+         } catch (Exception e) {
+             e.printStackTrace(); // 在主控台印出紅字報錯
+             
+             // 💡 關鍵：把剛剛收集到的所有錯誤訊息，用 <br>（網頁換行標籤）串接在一起
+             String finalErrorMsg = "";
+             
+             if (!errorMsgs.isEmpty()) {
+                 // 如果是我們自己檢查出來的錯誤，把 list 裡面的內容全部串起來
+                 finalErrorMsg = String.join("<br> ⚠️ ", errorMsgs);
+             } else {
+                 // 如果是其他突發的系統錯誤（例如圖片讀取失敗），給予預設提示
+                 finalErrorMsg = "系統錯誤或填寫不完整：" + e.getMessage();
+             }
+             
+             // 🎯 傳遞這串「包含多個錯誤」的大字串給 JSP
+             req.setAttribute("errorMsg", "新增失敗：<br> ⚠️ " + finalErrorMsg);
+             
+             // ↩️ 安全退回新增頁面
+             req.getRequestDispatcher("/addProduct.jsp").forward(req, res);
+         }
+         return; 
+     }
+
         
         // ========================================================
         // 💡 3. 新增路由：點擊列表修改按鈕時，先查出單筆舊資料並轉交
         // ========================================================
         if ("getOne_For_Update".equals(action)) {
+        	
             try {
                 /***************************1.接收請求參數***************************************/
                 Integer productId = Integer.valueOf(req.getParameter("product_id"));
@@ -150,64 +210,87 @@ public class ProductController extends HttpServlet {
         
         
         
-        
         if ("update".equals(action)) {
             ProductVO productVO = new ProductVO(); 
+            List<String> errorMsgs = new LinkedList<String>(); // 1. 建立用來收集所有錯誤的清單
             
             try {
-                /***************************1.接收請求參數 - 輸入格式的錯誤處理**********************/
-                // 💡 使用防禦性讀取，避免一開始或 catch 裡轉換失敗
+                /***************************1. 接收請求參數與完整欄位檢查**********************/
                 String reqProductId = req.getParameter("product_id");
                 String reqPrice = req.getParameter("retail_price");
                 String reqGroupPrice = req.getParameter("group_price");
+                String reqName = req.getParameter("product_name");
+                String reqUnit = req.getParameter("unit_pricing_measure");
                 
+                // 💡 預先將不用轉型的字串，以及編號塞進 VO 做備份（確保退回頁面時欄位不會不見）
                 Integer productId = (reqProductId != null && !reqProductId.trim().isEmpty()) ? Integer.valueOf(reqProductId.trim()) : null;
-                Integer price = (reqPrice != null && !reqPrice.trim().isEmpty()) ? Integer.valueOf(reqPrice.trim()) : 0;
-                Integer groupPrice = (reqGroupPrice != null && !reqGroupPrice.trim().isEmpty()) ? Integer.valueOf(reqGroupPrice.trim()) : 0;
-                
-                // 先把資料塞進 VO 物件做為基礎備份
                 productVO.setProduct_id(productId);
-                productVO.setRetail_price(price);
-                productVO.setGroup_price(groupPrice);
-                productVO.setProduct_name(req.getParameter("product_name"));
-                productVO.setUnit_pricing_measure(req.getParameter("unit_pricing_measure"));
-                
-                // 💡 負數檢查邏輯
-                if (price < 0 || groupPrice < 0) {
-                    throw new IllegalArgumentException("商品價格或團購價格不能為負數！");
+                productVO.setProduct_name(reqName);
+                productVO.setUnit_pricing_measure(reqUnit);
+
+                // 🛑 檢查 1：零售價格是否空白與格式、負數
+                Integer price = 0;
+                if (reqPrice == null || reqPrice.trim().isEmpty()) {
+                    errorMsgs.add("零售價格不能為空白！");
+                } else {
+                    try {
+                        price = Integer.valueOf(reqPrice.trim());
+                        if (price < 0) {
+                            errorMsgs.add("零售價格不能為負數！");
+                        }
+                    } catch (NumberFormatException e) {
+                        errorMsgs.add("零售價格請輸入有效的整數數字！");
+                    }
                 }
                 
-                /***************************2.開始修改資料*****************************************/
+                // 🛑 檢查 2：團購價格是否空白與格式、負數
+                Integer groupPrice = 0;
+                if (reqGroupPrice == null || reqGroupPrice.trim().isEmpty()) {
+                    errorMsgs.add("團購價格不能為空白！");
+                } else {
+                    try {
+                        groupPrice = Integer.valueOf(reqGroupPrice.trim());
+                        if (groupPrice < 0) {
+                            errorMsgs.add("團購價格不能為負數！");
+                        }
+                    } catch (NumberFormatException e) {
+                        errorMsgs.add("團購價格請輸入有效的整數數字！");
+                    }
+                }
+                
+                // 將這次檢查完（或轉換成功）的價格塞回 VO，供頁面回顯
+                productVO.setRetail_price(price);
+                productVO.setGroup_price(groupPrice);
+
+                // 🚨 終極檢查點：如果清單裡面有任何一條錯誤，才主動拋出例外，阻斷往下的 update 執行！
+                if (!errorMsgs.isEmpty()) {
+                    throw new IllegalArgumentException("欄位資料驗證失敗");
+                }
+                
+                /***************************2. 開始修改資料*****************************************/
                 productService.update(productVO);
                 
-                /***************************3.修改完成,準備轉交***********************************/
+                /***************************3. 修改完成, 準備轉交***********************************/
                 res.sendRedirect(req.getContextPath() + "/product/controller?action=getAll");
                 return; 
                 
             } catch (Exception e) {
-                e.printStackTrace(); // 💡 請去 Eclipse 的 Console 主控台看這裡印出的紅字報錯！
+                e.printStackTrace(); 
                 
-                String errorMsg = e instanceof IllegalArgumentException ? e.getMessage() : "輸入格式錯誤（請輸入有效數字）";
-                req.setAttribute("errorMsg", "修改失敗：" + errorMsg);
+                // 💡 關鍵：把剛剛 List 收集到的所有錯誤訊息，用網頁的換行標籤 <br> 串接成一大串字串
+                String finalErrorMsg = "";
+                if (!errorMsgs.isEmpty()) {
+                    finalErrorMsg = String.join("<br> ⚠️ ", errorMsgs);
+                } else {
+                    finalErrorMsg = "輸入格式錯誤（請輸入有效數字）";
+                }
                 
-                // 💡 最安全的補件防線：如果上面有缺，用最保險的方式把字串塞回去，絕對不允許二次噴錯
-                try {
-                    if (productVO.getProduct_id() == null && req.getParameter("product_id") != null) {
-                        productVO.setProduct_id(Integer.valueOf(req.getParameter("product_id").trim()));
-                    }
-                } catch(Exception ex) {}
+                // 🎯 將這一整串「打包了所有錯誤」的字串，塞給 JSP 的 ${errorMsg}
+                req.setAttribute("errorMsg", "修改失敗：<br> ⚠️ " + finalErrorMsg);
                 
-                productVO.setProduct_name(req.getParameter("product_name"));
-                productVO.setUnit_pricing_measure(req.getParameter("unit_pricing_measure"));
-                
-                // 再度把打錯的字串嘗試塞回，讓頁面能夠回顯
-                try { productVO.setRetail_price(Integer.valueOf(req.getParameter("retail_price").trim())); } catch(Exception ex) {}
-                try { productVO.setGroup_price(Integer.valueOf(req.getParameter("group_price").trim())); } catch(Exception ex) {}
-                
+                // 💡 將備份好資料的 productVO 重新傳回，對接 JSP 讓資料欄位維持原樣（回顯）
                 req.setAttribute("productVO", productVO); 
                 
-                // 💡 終極確認：請確認您的 updateProduct.jsp 是否在根目錄 webapp 底下。
-                // 如果是在某個資料夾內（例如 webapp/product/updateProduct.jsp），請改成 "/product/updateProduct.jsp"
                 req.getRequestDispatcher("/updateProduct.jsp").forward(req, res);
             }
             return; 
